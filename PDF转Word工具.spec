@@ -5,7 +5,7 @@ a = Analysis(
     ['gui.py'],
     pathex=[],
     binaries=[],
-    datas=[('main.py', '.'), ('icon\\pdf2doc.ico', 'icon')],
+    datas=[('main.py', '.')],
     hiddenimports=['fitz', 'docx', 'PyQt5', 'PyQt5.QtWidgets', 'PyQt5.QtCore', 'PyQt5.QtGui'],
     hookspath=[],
     hooksconfig={},
@@ -22,7 +22,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='PDF2Word Pro',
+    name='PDF转Word工具',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -35,5 +35,11 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=['icon\\pdf2doc.ico'],
+    icon=['icon.icns'],
+)
+app = BUNDLE(
+    exe,
+    name='PDF转Word工具.app',
+    icon='icon.icns',
+    bundle_identifier=None,
 )

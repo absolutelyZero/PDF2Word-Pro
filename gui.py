@@ -1,14 +1,25 @@
 import sys
 import os
+import threading
+import subprocess
+import platform
 from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFileDialog, QListWidget, QListWidgetItem,
     QProgressBar, QMessageBox, QSpinBox, QCheckBox, QGroupBox,
     QAbstractItemView
 )
-from PyQt5.QtCore import Qt, QMimeData, QUrl, QSettings
-from PyQt5.QtGui import QDragEnterEvent, QDropEvent
+from PyQt5.QtCore import Qt, QMimeData, QUrl, QSettings, pyqtSignal, QObject
+from PyQt5.QtGui import QDragEnterEvent, QDropEvent, QCursor
 from main import pdf_to_word_with_screenshots
+from core.update_checker import UpdateChecker, UpdateDialog, check_updates_in_background
+
+
+class UpdateSignalEmitter(QObject):
+    """
+    更新检查信号发射器，用于跨线程通信
+    """
+    update_checked = pyqtSignal(bool, str, bool)  # has_update, latest_version, should_prompt
 
 
 class DragDropArea(QLabel):
@@ -129,8 +140,19 @@ class PDF2WordConverter(QMainWindow):
         self.output_dir = ""  # 输出目录
         # 初始化设置
         self.settings = QSettings('PDF2WordConverter', 'Settings')
+        # 初始化UpdateChecker，从本地version.json获取版本号
+        self.update_checker = UpdateChecker()
+        # 获取当前版本号
+        self.current_version = self.update_checker.current_version
+        # 创建信号发射器
+        self.update_signal_emitter = UpdateSignalEmitter()
+        self.update_signal_emitter.update_checked.connect(self.on_update_checked)
         self.init_ui()
         self.load_settings()  # 加载上次保存的设置
+        # 后台检查更新
+        self.check_updates()
+        # 检查版本状态并更新版本标签
+        self.check_update_status()
     
     def init_ui(self):
         """
@@ -304,6 +326,14 @@ class PDF2WordConverter(QMainWindow):
         self.status_label = QLabel('就绪 - 请拖入PDF文件或点击上方区域选择文件')
         self.status_label.setAlignment(Qt.AlignCenter)
         main_layout.addWidget(self.status_label)
+        
+        # 版本标签
+        self.version_label = QLabel(f'版本: {self.current_version}')
+        self.version_label.setAlignment(Qt.AlignRight)
+        self.version_label.setStyleSheet('font-size: 12px; color: gray; margin: 5px;')
+        self.version_label.setCursor(QCursor(Qt.ArrowCursor))
+        self.version_label.mousePressEvent = self.on_version_label_clicked
+        main_layout.addWidget(self.version_label)
         
         # 连接文件列表选择信号
         self.file_list_widget.itemSelectionChanged.connect(self.on_selection_changed)
@@ -532,8 +562,7 @@ class PDF2WordConverter(QMainWindow):
                     # 自动打开文件（如果用户选择）
                     if self.auto_open_checkbox.isChecked() and i == total_files - 1:
                         try:
-                            if os.name == 'nt':
-                                os.startfile(output_path)
+                            self.open_file(output_path)
                         except Exception as e:
                             print(f'打开文件失败: {str(e)}')
                 else:
@@ -562,6 +591,89 @@ class PDF2WordConverter(QMainWindow):
         self.status_label.setText(f'转换完成 - 成功: {success_count}, 失败: {failed_count}')
         self.progress_bar.setVisible(False)
         self.convert_button.setEnabled(True)
+    
+    def check_updates(self):
+        """
+        后台检查更新
+        """
+        def update_callback(has_update, latest_version, should_prompt):
+            # 通过信号发射器将结果发送到主线程
+            self.update_signal_emitter.update_checked.emit(has_update, latest_version, should_prompt)
+        
+        thread = threading.Thread(
+            target=check_updates_in_background,
+            args=(self.update_checker, update_callback)
+        )
+        thread.daemon = True
+        thread.start()
+    
+    def on_update_checked(self, has_update, latest_version, should_prompt):
+        """
+        更新检查完成后的回调（在主线程中执行）
+        :param has_update: 是否有更新
+        :param latest_version: 最新版本号
+        :param should_prompt: 是否应该提示更新
+        """
+        if has_update and should_prompt:
+            # 显示更新提示对话框
+            dialog = UpdateDialog(
+                self,
+                current_version=self.current_version,
+                latest_version=latest_version,
+                qr_code_url="https://static-mp-3141b5af-f962-41dd-a6cd-4a4a7aecff39.next.bspapp.com/pdf2wordpro/updatelog.png"
+            )
+            dialog.exec_()
+        # 更新版本标签状态
+        self.check_update_status()
+    
+    def check_update_status(self):
+        """
+        检查版本状态并更新版本标签
+        """
+        has_update, latest_version = self.update_checker.check_update_status()
+        if has_update:
+            # 有更新时：显示蓝色，设置手形光标，可点击
+            self.version_label.setText(f'版本: {self.current_version} (有更新)')
+            self.version_label.setStyleSheet('font-size: 12px; color: blue; margin: 5px; text-decoration: underline;')
+            self.version_label.setCursor(QCursor(Qt.PointingHandCursor))
+        else:
+            # 无更新时：显示灰色，设置默认光标，不可点击
+            self.version_label.setText(f'版本: {self.current_version}')
+            self.version_label.setStyleSheet('font-size: 12px; color: gray; margin: 5px;')
+            self.version_label.setCursor(QCursor(Qt.ArrowCursor))
+    
+    def on_version_label_clicked(self, event):
+        """
+        版本标签点击事件
+        """
+        has_update, latest_version = self.update_checker.check_update_status()
+        if has_update:
+            # 显示更新提示对话框
+            dialog = UpdateDialog(
+                self,
+                current_version=self.current_version,
+                latest_version=latest_version,
+                qr_code_url="https://static-mp-3141b5af-f962-41dd-a6cd-4a4a7aecff39.next.bspapp.com/pdf2wordpro/updatelog.png"
+            )
+            dialog.exec_()
+            # 重新检查版本状态
+            self.check_update_status()
+    
+    def open_file(self, file_path):
+        """
+        跨平台打开文件
+        :param file_path: 文件路径
+        """
+        system = platform.system()
+        try:
+            if system == 'Windows':
+                os.startfile(file_path)
+            elif system == 'Darwin':  # macOS
+                subprocess.call(['open', file_path])
+            else:  # Linux
+                subprocess.call(['xdg-open', file_path])
+        except Exception as e:
+            print(f'打开文件失败: {str(e)}')
 
 
 if __name__ == '__main__':
