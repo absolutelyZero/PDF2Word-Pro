@@ -7,11 +7,11 @@ from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QFileDialog, QListWidget, QListWidgetItem,
     QProgressBar, QMessageBox, QSpinBox, QCheckBox, QGroupBox,
-    QAbstractItemView
+    QAbstractItemView, QComboBox
 )
 from PyQt5.QtCore import Qt, QMimeData, QUrl, QSettings, pyqtSignal, QObject
 from PyQt5.QtGui import QDragEnterEvent, QDropEvent, QCursor
-from main import pdf_to_word_with_screenshots
+from main import pdf_to_word_with_screenshots, pdf_to_word_with_pdf2docx
 from core.update_checker import UpdateChecker, UpdateDialog, check_updates_in_background
 
 
@@ -225,8 +225,18 @@ class PDF2WordConverter(QMainWindow):
         
         # 转换选项
         options_layout = QHBoxLayout()
-        
-        # DPI设置
+
+        # 转换模式选择
+        mode_label = QLabel('转换模式:')
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem('截图模式（保留原版式）', 'screenshot')
+        self.mode_combo.addItem('文本模式（可编辑文字）', 'text')
+        self.mode_combo.setCurrentIndex(0)
+        self.mode_combo.currentIndexChanged.connect(self.on_conversion_mode_changed)
+        options_layout.addWidget(mode_label)
+        options_layout.addWidget(self.mode_combo)
+
+        # DPI设置（仅截图模式有效）
         dpi_label = QLabel('图片分辨率 (DPI):')
         self.dpi_spinbox = QSpinBox()
         self.dpi_spinbox.setMinimum(100)
@@ -234,12 +244,12 @@ class PDF2WordConverter(QMainWindow):
         self.dpi_spinbox.setValue(300)
         options_layout.addWidget(dpi_label)
         options_layout.addWidget(self.dpi_spinbox)
-        
+
         # 自动打开文件选项
         self.auto_open_checkbox = QCheckBox('转换完成后自动打开文件')
         self.auto_open_checkbox.setChecked(True)
         options_layout.addWidget(self.auto_open_checkbox)
-        
+
         options_layout.addStretch()
         output_layout.addLayout(options_layout)
         
@@ -431,35 +441,46 @@ class PDF2WordConverter(QMainWindow):
         """
         加载保存的设置
         """
+        # 加载转换模式
+        conversion_mode = self.settings.value('conversion_mode', 'screenshot')
+        index = self.mode_combo.findData(conversion_mode)
+        if index >= 0:
+            self.mode_combo.setCurrentIndex(index)
+            self.on_conversion_mode_changed(index)
+
         # 加载DPI设置
         dpi = self.settings.value('dpi', 300, type=int)
         self.dpi_spinbox.setValue(dpi)
-        
+
         # 加载自动打开文件选项
         auto_open = self.settings.value('auto_open', True, type=bool)
         self.auto_open_checkbox.setChecked(auto_open)
-        
+
         # 加载页边距设置
         margin_top = self.settings.value('margin_top', 0, type=int)
         margin_bottom = self.settings.value('margin_bottom', 0, type=int)
         margin_left = self.settings.value('margin_left', 0, type=int)
         margin_right = self.settings.value('margin_right', 0, type=int)
-        
+
         self.margin_top_spinbox.setValue(margin_top)
         self.margin_bottom_spinbox.setValue(margin_bottom)
         self.margin_left_spinbox.setValue(margin_left)
         self.margin_right_spinbox.setValue(margin_right)
-    
+
     def save_settings(self):
         """
         保存当前设置
         """
+        # 保存转换模式
+        conversion_mode = self.mode_combo.itemData(self.mode_combo.currentIndex())
+        self.settings.setValue('conversion_mode', conversion_mode)
+
         # 保存DPI设置
         self.settings.setValue('dpi', self.dpi_spinbox.value())
-        
+
         # 保存自动打开文件选项
         self.settings.setValue('auto_open', self.auto_open_checkbox.isChecked())
-        
+
         # 保存页边距设置
         self.settings.setValue('margin_top', self.margin_top_spinbox.value())
         self.settings.setValue('margin_bottom', self.margin_bottom_spinbox.value())
@@ -516,61 +537,67 @@ class PDF2WordConverter(QMainWindow):
         if not self.pdf_files:
             QMessageBox.warning(self, '警告', '请先添加PDF文件')
             return
-        
+
         if not self.output_dir:
             QMessageBox.warning(self, '警告', '请先设置输出目录')
             return
-        
-        # 获取DPI设置
-        dpi = self.dpi_spinbox.value()
-        
-        # 获取页边距设置
+
+        # 获取转换模式
+        conversion_mode = self.mode_combo.itemData(self.mode_combo.currentIndex())
+
+        # 获取DPI设置（仅截图模式使用）
+        dpi = self.dpi_spinbox.value() if conversion_mode == 'screenshot' else 300
+
+        # 获取页边距设置（仅截图模式使用）
         margins = {
             'top': self.margin_top_spinbox.value(),
             'bottom': self.margin_bottom_spinbox.value(),
             'left': self.margin_left_spinbox.value(),
             'right': self.margin_right_spinbox.value()
-        }
-        
+        } if conversion_mode == 'screenshot' else None
+
         # 显示进度条
         self.progress_bar.setVisible(True)
         self.progress_bar.setValue(0)
         self.convert_button.setEnabled(False)
-        
+
         # 转换统计
         success_count = 0
         failed_count = 0
         failed_files = []
-        
+
         # 跟踪已使用的输出路径，避免同批次文件名冲突
         used_output_paths = set()
-        
+
         total_files = len(self.pdf_files)
-        print(f"[DEBUG] 开始批量转换，共 {total_files} 个文件")
-        print(f"[DEBUG] 文件列表: {self.pdf_files}")
-        
+
         for i, pdf_path in enumerate(self.pdf_files):
             file_name = os.path.basename(pdf_path)
-            print(f"[DEBUG] 处理第 {i+1} 个文件: {pdf_path}")
             self.status_label.setText(f'正在转换 ({i+1}/{total_files}): {file_name}')
-            
+
             # 生成输出路径（传入已使用路径集合避免冲突）
             output_path = self.generate_output_path(pdf_path, used_paths=used_output_paths)
             used_output_paths.add(output_path)
-            print(f"[DEBUG] 输出路径: {output_path}")
-            
+
             try:
-                # 执行转换
-                print(f"[DEBUG] 开始转换: {pdf_path}")
-                success = pdf_to_word_with_screenshots(
-                    pdf_path,
-                    output_path,
-                    dpi=dpi,
-                    margins=margins,
-                    progress_callback=lambda c, t, fn=file_name: self.update_progress(c, t, fn)
-                )
-                print(f"[DEBUG] 转换结果: {success}")
-                
+                # 根据转换模式调用不同的转换函数
+                if conversion_mode == 'text':
+                    # 文本模式（pdf2docx）
+                    success = pdf_to_word_with_pdf2docx(
+                        pdf_path,
+                        output_path,
+                        progress_callback=lambda c, t, fn=file_name: self.update_progress(c, t, fn)
+                    )
+                else:
+                    # 截图模式
+                    success = pdf_to_word_with_screenshots(
+                        pdf_path,
+                        output_path,
+                        dpi=dpi,
+                        margins=margins,
+                        progress_callback=lambda c, t, fn=file_name: self.update_progress(c, t, fn)
+                    )
+
                 if success:
                     success_count += 1
                     # 自动打开文件（如果用户选择）
@@ -582,26 +609,27 @@ class PDF2WordConverter(QMainWindow):
                 else:
                     failed_count += 1
                     failed_files.append(file_name)
-                    
+
             except Exception as e:
                 failed_count += 1
                 failed_files.append(file_name)
                 print(f'转换失败 {file_name}: {str(e)}')
-            
+
             # 更新总进度
             total_progress = int(((i + 1) / total_files) * 100)
             self.progress_bar.setValue(total_progress)
-        
+
         # 显示结果
-        result_msg = f"批量转换完成！\n\n成功: {success_count} 个\n失败: {failed_count} 个"
+        mode_name = "文本模式" if conversion_mode == 'text' else "截图模式"
+        result_msg = f"{mode_name}批量转换完成！\n\n成功: {success_count} 个\n失败: {failed_count} 个"
         if failed_files:
             result_msg += f"\n\n失败的文件:\n" + "\n".join(failed_files)
-        
+
         if failed_count == 0:
             QMessageBox.information(self, '转换完成', result_msg)
         else:
             QMessageBox.warning(self, '转换完成（部分失败）', result_msg)
-        
+
         self.status_label.setText(f'转换完成 - 成功: {success_count}, 失败: {failed_count}')
         self.progress_bar.setVisible(False)
         self.convert_button.setEnabled(True)
@@ -655,7 +683,28 @@ class PDF2WordConverter(QMainWindow):
             self.version_label.setText(f'版本: {self.current_version}')
             self.version_label.setStyleSheet('font-size: 12px; color: gray; margin: 5px;')
             self.version_label.setCursor(QCursor(Qt.ArrowCursor))
-    
+
+    def on_conversion_mode_changed(self, index):
+        """
+        转换模式切换事件
+        :param index: 选择的模式索引
+        """
+        mode = self.mode_combo.itemData(index)
+        if mode == 'text':
+            # 文本模式：禁用DPI和页边距设置
+            self.dpi_spinbox.setEnabled(False)
+            self.margin_top_spinbox.setEnabled(False)
+            self.margin_bottom_spinbox.setEnabled(False)
+            self.margin_left_spinbox.setEnabled(False)
+            self.margin_right_spinbox.setEnabled(False)
+        else:
+            # 截图模式：启用DPI和页边距设置
+            self.dpi_spinbox.setEnabled(True)
+            self.margin_top_spinbox.setEnabled(True)
+            self.margin_bottom_spinbox.setEnabled(True)
+            self.margin_left_spinbox.setEnabled(True)
+            self.margin_right_spinbox.setEnabled(True)
+
     def on_version_label_clicked(self, event):
         """
         版本标签点击事件

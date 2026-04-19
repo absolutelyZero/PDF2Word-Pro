@@ -1,8 +1,38 @@
 import fitz  # PyMuPDF
 from docx import Document
 from docx.shared import Inches, Cm
+from pdf2docx import Converter
 import os
 import tempfile
+
+def pdf_to_word_with_pdf2docx(pdf_path, output_word_path, progress_callback=None):
+    """
+    使用pdf2docx库将PDF转换为Word（文本模式）
+    :param pdf_path: PDF文件路径
+    :param output_word_path: 输出Word文件路径
+    :param progress_callback: 进度回调函数，接收当前页和总页数
+    :return: 转换结果
+    """
+    try:
+        # 先获取PDF总页数
+        pdf_doc = fitz.open(pdf_path)
+        total_pages = len(pdf_doc)
+        pdf_doc.close()
+
+        # 创建转换器并转换
+        cv = Converter(pdf_path)
+        cv.convert(output_word_path, start=0, end=total_pages)
+        cv.close()
+
+        # 调用进度回调
+        if progress_callback:
+            progress_callback(total_pages, total_pages)
+
+        return True
+    except Exception as e:
+        print(f"转换失败: {str(e)}")
+        return False
+
 
 def pdf_to_word_with_screenshots(pdf_path, output_word_path, dpi=300, margins=None, progress_callback=None):
     """
