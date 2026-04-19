@@ -570,6 +570,11 @@ class PDF2WordConverter(QMainWindow):
         used_output_paths = set()
 
         total_files = len(self.pdf_files)
+        
+        # 显示开始批量转换的提示
+        mode_name = "文本模式" if conversion_mode == 'text' else "截图模式"
+        self.status_label.setText(f'开始{mode_name}批量转换，共 {total_files} 个文件...')
+        QApplication.processEvents()  # 保持UI响应
 
         for i, pdf_path in enumerate(self.pdf_files):
             file_name = os.path.basename(pdf_path)
@@ -582,12 +587,45 @@ class PDF2WordConverter(QMainWindow):
             try:
                 # 根据转换模式调用不同的转换函数
                 if conversion_mode == 'text':
-                    # 文本模式（pdf2docx）
-                    success = pdf_to_word_with_pdf2docx(
-                        pdf_path,
-                        output_path,
-                        progress_callback=lambda c, t, fn=file_name: self.update_progress(c, t, fn)
-                    )
+                    # 文本模式（pdf2docx）- 使用后台线程避免UI卡住
+                    self.status_label.setText(f'正在转换 (文本模式) ({i+1}/{total_files}): {file_name}')
+                    self.progress_bar.setValue(0)
+                    QApplication.processEvents()  # 保持UI响应
+                    
+                    # 创建一个线程来执行转换
+                    conversion_result = [False]
+                    
+                    def convert_in_thread():
+                        nonlocal conversion_result
+                        conversion_result[0] = pdf_to_word_with_pdf2docx(
+                            pdf_path,
+                            output_path,
+                            progress_callback=lambda c, t, fn=file_name: self.update_progress(c, t, fn)
+                        )
+                    
+                    # 启动转换线程
+                    import threading
+                    convert_thread = threading.Thread(target=convert_in_thread)
+                    convert_thread.daemon = True
+                    convert_thread.start()
+                    
+                    # 等待转换完成，同时更新UI
+                    while convert_thread.is_alive():
+                        # 每100毫秒更新一次UI
+                        QApplication.processEvents()
+                        import time
+                        time.sleep(0.1)
+                        # 显示处理中的状态
+                        self.status_label.setText(f'正在转换 (文本模式) ({i+1}/{total_files}): {file_name}')
+                        # 模拟进度更新
+                        current_progress = self.progress_bar.value()
+                        if current_progress < 95:
+                            self.progress_bar.setValue(current_progress + 5)
+                    
+                    success = conversion_result[0]
+                    # 转换完成，设置进度为100%
+                    self.progress_bar.setValue(100)
+                    QApplication.processEvents()
                 else:
                     # 截图模式
                     success = pdf_to_word_with_screenshots(
