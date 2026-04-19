@@ -1,9 +1,9 @@
 #!/bin/bash
 # macOS 打包脚本
-# 使用 PyInstaller 打包 PDF转Word工具为 macOS 应用程序
+# 使用 PyInstaller 打包 PDF2WordPro 为 macOS 应用程序
 
 echo -e "\033[32m========================================\033[0m"
-echo -e "\033[32mPDF转Word工具 - macOS打包脚本\033[0m"
+echo -e "\033[32mPDF2WordPro - macOS打包脚本\033[0m"
 echo -e "\033[32m========================================\033[0m"
 echo ""
 
@@ -33,8 +33,8 @@ echo ""
 # 清理旧的构建文件
 echo -e "\033[33m清理旧的构建文件...\033[0m"
 rm -rf build dist *.spec
-if [ -d "PDF转Word工具.app" ]; then
-    rm -rf "PDF转Word工具.app"
+if [ -d "PDF2WordPro.app" ]; then
+    rm -rf "PDF2WordPro.app"
 fi
 echo -e "\033[32m清理完成\033[0m"
 echo ""
@@ -60,7 +60,7 @@ if [ -f "icon.icns" ]; then
 fi
 
 pyinstaller \
-    --name "PDF转Word工具" \
+    --name "PDF2WordPro" \
     --windowed \
     --onefile \
     --clean \
@@ -78,24 +78,24 @@ pyinstaller \
 echo ""
 
 # 检查打包结果
-if [ -f "dist/PDF转Word工具" ]; then
+if [ -f "dist/PDF2WordPro" ]; then
     echo -e "\033[32m========================================\033[0m"
     echo -e "\033[32m打包成功！\033[0m"
     echo -e "\033[32m========================================\033[0m"
     echo ""
     echo -e "\033[36m可执行文件位置:\033[0m"
-    echo -e "  \033[37mdist/PDF转Word工具\033[0m"
+    echo -e "  \033[37mdist/PDF2WordPro\033[0m"
     echo ""
     echo -e "\033[36m文件大小:\033[0m"
-    ls -lh "dist/PDF转Word工具" | awk '{print "  " $5}'
+    ls -lh "dist/PDF2WordPro" | awk '{print "  " $5}'
     echo ""
     echo -e "\033[33m使用说明:\033[0m"
-    echo -e "  \033[37m1. 将 dist/PDF转Word工具 复制到目标位置\033[0m"
-    echo -e "  \033[37m2. 双击运行或在终端中执行 ./PDF转Word工具\033[0m"
+    echo -e "  \033[37m1. 将 dist/PDF2WordPro 复制到目标位置\033[0m"
+    echo -e "  \033[37m2. 双击运行或在终端中执行 ./PDF2WordPro\033[0m"
     echo ""
     echo -e "\033[33m可选: 创建应用程序包 (.app)\033[0m"
     echo -e "  \033[37m运行以下命令创建 .app 包:\033[0m"
-    echo -e "  \033[37m  pyinstaller --name \"PDF转Word工具\" --windowed --onefile --icon=icon.icns gui.py\033[0m"
+    echo -e "  \033[37m  pyinstaller --name \"PDF2WordPro\" --windowed --onefile --icon=icon.icns gui.py\033[0m"
     echo ""
 else
     echo -e "\033[31m========================================\033[0m"

@@ -158,7 +158,7 @@ class PDF2WordConverter(QMainWindow):
         """
         初始化用户界面
         """
-        self.setWindowTitle('PDF转Word工具 - 批量转换')
+        self.setWindowTitle('PDF2WordPro - 批量转换')
         self.setGeometry(100, 100, 700, 600)
         
         # 中心部件
@@ -170,10 +170,10 @@ class PDF2WordConverter(QMainWindow):
         central_widget.setLayout(main_layout)
         
         # 标题
-        title_label = QLabel('PDF转Word工具 - 批量转换')
-        title_label.setAlignment(Qt.AlignCenter)
-        title_label.setStyleSheet('font-size: 20px; font-weight: bold; margin: 10px;')
-        main_layout.addWidget(title_label)
+        # title_label = QLabel('PDF2WordPro - 批量转换')
+        # title_label.setAlignment(Qt.AlignCenter)
+        # title_label.setStyleSheet('font-size: 20px; font-weight: bold; margin: 10px;')
+        # main_layout.addWidget(title_label)
         
         # 拖放区域
         self.drag_drop_area = DragDropArea(self)
@@ -473,11 +473,12 @@ class PDF2WordConverter(QMainWindow):
         self.save_settings()
         event.accept()
     
-    def generate_output_path(self, pdf_path, index=0):
+    def generate_output_path(self, pdf_path, index=0, used_paths=None):
         """
         生成输出文件路径，处理文件名冲突
         :param pdf_path: 输入PDF文件路径
         :param index: 冲突时的索引
+        :param used_paths: 已使用的输出路径集合，用于避免同批次冲突
         :return: 输出Word文件路径
         """
         base_name = os.path.splitext(os.path.basename(pdf_path))[0]
@@ -488,9 +489,12 @@ class PDF2WordConverter(QMainWindow):
         
         output_path = os.path.join(self.output_dir, output_name)
         
-        # 检查文件是否已存在
-        if os.path.exists(output_path):
-            return self.generate_output_path(pdf_path, index + 1)
+        # 检查文件是否已存在于磁盘上，或在同批次中已被使用
+        if os.path.exists(output_path) or (used_paths and output_path in used_paths):
+            return self.generate_output_path(pdf_path, index + 1, used_paths)
+        
+        # 调试信息
+        print(f"[DEBUG] PDF: {pdf_path} -> Output: {output_path}")
         
         return output_path
     
@@ -538,17 +542,26 @@ class PDF2WordConverter(QMainWindow):
         failed_count = 0
         failed_files = []
         
+        # 跟踪已使用的输出路径，避免同批次文件名冲突
+        used_output_paths = set()
+        
         total_files = len(self.pdf_files)
+        print(f"[DEBUG] 开始批量转换，共 {total_files} 个文件")
+        print(f"[DEBUG] 文件列表: {self.pdf_files}")
         
         for i, pdf_path in enumerate(self.pdf_files):
             file_name = os.path.basename(pdf_path)
+            print(f"[DEBUG] 处理第 {i+1} 个文件: {pdf_path}")
             self.status_label.setText(f'正在转换 ({i+1}/{total_files}): {file_name}')
             
-            # 生成输出路径
-            output_path = self.generate_output_path(pdf_path)
+            # 生成输出路径（传入已使用路径集合避免冲突）
+            output_path = self.generate_output_path(pdf_path, used_paths=used_output_paths)
+            used_output_paths.add(output_path)
+            print(f"[DEBUG] 输出路径: {output_path}")
             
             try:
                 # 执行转换
+                print(f"[DEBUG] 开始转换: {pdf_path}")
                 success = pdf_to_word_with_screenshots(
                     pdf_path,
                     output_path,
@@ -556,6 +569,7 @@ class PDF2WordConverter(QMainWindow):
                     margins=margins,
                     progress_callback=lambda c, t, fn=file_name: self.update_progress(c, t, fn)
                 )
+                print(f"[DEBUG] 转换结果: {success}")
                 
                 if success:
                     success_count += 1
