@@ -64,7 +64,7 @@ def convert_png_to_ico(png_path, ico_path=None, sizes=None):
         icon_images[0].save(
             ico_path,
             format='ICO',
-            sizes=[(img.width, img.height) for img in icon_images],
+            sizes=sizes,
             append_images=icon_images[1:]
         )
         

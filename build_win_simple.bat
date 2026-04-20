@@ -16,7 +16,7 @@ echo This may take a few minutes...
 echo.
 
 REM 使用完整路径执行 PyInstaller
-set PYINSTALLER_PATH=C:\Users\Administrator\.pyenv\pyenv-win\versions\3.9.12\Scripts\pyinstaller.exe
+set PYINSTALLER_PATH=E:\tools\python3.14.4\Scripts\pyinstaller.exe
 
 %PYINSTALLER_PATH% --name "PDF2Word Pro" --windowed --onefile --clean --noconfirm --add-data "main.py;." --add-data "icon\pdf2doc.ico;icon" --hidden-import fitz --hidden-import docx --hidden-import PyQt5 --hidden-import PyQt5.QtWidgets --hidden-import PyQt5.QtCore --hidden-import PyQt5.QtGui --icon=icon\pdf2doc.ico gui.py
 
