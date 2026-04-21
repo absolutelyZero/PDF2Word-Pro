@@ -20,7 +20,7 @@ def convert_png_to_ico(png_path, ico_path=None, sizes=None):
     """
     if sizes is None:
         # Windows图标常用尺寸
-        sizes = [(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)]
+        sizes = [(256, 256)]
     
     # 如果未指定输出路径，使用同名.ico文件
     if ico_path is None:
@@ -84,7 +84,7 @@ def main():
     主函数 - 转换项目图标
     """
     # 项目图标路径
-    png_path = "icon/pdf2doc.png"
+    png_path = "icon/icon2.jpeg"
     ico_path = "icon/pdf2doc.ico"
     
     # 检查源文件是否存在

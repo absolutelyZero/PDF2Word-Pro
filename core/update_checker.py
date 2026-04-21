@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import threading
 import requests
 from PyQt5.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QApplication
@@ -32,15 +33,32 @@ class UpdateChecker:
         :return: 当前版本号
         """
         try:
-            # 获取当前文件所在目录
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            # 上级目录（项目根目录）
-            project_dir = os.path.dirname(current_dir)
-            version_file = os.path.join(project_dir, 'version.json')
+            # 尝试从多个可能的路径读取version.json
+            possible_paths = []
             
-            with open(version_file, 'r', encoding='utf-8') as f:
-                version_info = json.load(f)
-                return version_info.get('version', '0.0.1')
+            if getattr(sys, 'frozen', False):
+                # 打包后的路径
+                application_path = sys._MEIPASS
+                possible_paths.append(os.path.join(application_path, 'version.json'))
+                # 也尝试从exe所在目录读取
+                exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+                possible_paths.append(os.path.join(exe_dir, 'version.json'))
+            else:
+                # 开发环境路径
+                current_dir = os.path.dirname(os.path.abspath(__file__))
+                project_dir = os.path.dirname(current_dir)
+                possible_paths.append(os.path.join(project_dir, 'version.json'))
+            
+            # 尝试从所有可能的路径读取
+            for version_file in possible_paths:
+                if os.path.exists(version_file):
+                    with open(version_file, 'r', encoding='utf-8') as f:
+                        version_info = json.load(f)
+                        return version_info.get('version', '0.0.1')
+            
+            # 如果所有路径都找不到，返回默认版本
+            print("所有路径都找不到version.json文件")
+            return '0.0.1'
         except Exception as e:
             print(f"获取本地版本号失败: {str(e)}")
             return '0.0.1'
