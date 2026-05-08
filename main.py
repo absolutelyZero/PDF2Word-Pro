@@ -80,8 +80,12 @@ def pdf_to_word_with_screenshots(pdf_path, output_word_path, dpi=300, margins=No
                 
                 # 将图片插入Word文档，根据可用宽度缩放
                 word_doc.add_picture(image_path, width=Inches(available_width_inches))
+                # 添加段落，控制分页行为
+                last_paragraph = word_doc.paragraphs[-1]
                 if page_num < total_pages - 1:
-                    word_doc.add_page_break()
+                    # 使用段落格式控制分页，避免强制分页符导致的空白页
+                    last_paragraph.paragraph_format.page_break_before = False
+                    last_paragraph.paragraph_format.keep_with_next = False
                 
                 # 调用进度回调
                 if progress_callback:
