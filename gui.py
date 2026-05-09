@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt, QMimeData, QUrl, QSettings, pyqtSignal, QObject
 from PyQt5.QtGui import QDragEnterEvent, QDropEvent, QCursor
 from main import pdf_to_word_with_screenshots, pdf_to_word_with_pdf2docx
+from ocr_converter import pdf_to_word_with_ocr, get_ocr_engine_info
 from core.update_checker import UpdateChecker, UpdateDialog, check_updates_in_background
 
 
@@ -147,6 +148,8 @@ class PDF2WordConverter(QMainWindow):
         # 创建信号发射器
         self.update_signal_emitter = UpdateSignalEmitter()
         self.update_signal_emitter.update_checked.connect(self.on_update_checked)
+        # 获取OCR引擎信息
+        self.ocr_engine_info = get_ocr_engine_info()
         self.init_ui()
         self.load_settings()  # 加载上次保存的设置
         # 后台检查更新
@@ -244,6 +247,21 @@ class PDF2WordConverter(QMainWindow):
         self.dpi_spinbox.setValue(300)
         options_layout.addWidget(dpi_label)
         options_layout.addWidget(self.dpi_spinbox)
+
+        # OCR选项（仅文本模式可用）
+        self.ocr_checkbox = QCheckBox('启用OCR识别')
+        self.ocr_checkbox.setChecked(False)
+        self.ocr_checkbox.setEnabled(False)  # 默认禁用，仅在文本模式启用
+        self.ocr_checkbox.stateChanged.connect(self.on_ocr_state_changed)
+        options_layout.addWidget(self.ocr_checkbox)
+
+        # OCR引擎选择
+        ocr_engine_label = QLabel('OCR引擎:')
+        self.ocr_engine_combo = QComboBox()
+        self._init_ocr_engine_combo()
+        self.ocr_engine_combo.setEnabled(False)  # 默认禁用
+        options_layout.addWidget(ocr_engine_label)
+        options_layout.addWidget(self.ocr_engine_combo)
 
         # 自动打开文件选项
         self.auto_open_checkbox = QCheckBox('转换完成后自动打开文件')
@@ -452,6 +470,15 @@ class PDF2WordConverter(QMainWindow):
         dpi = self.settings.value('dpi', 300, type=int)
         self.dpi_spinbox.setValue(dpi)
 
+        # 加载OCR设置
+        ocr_enabled = self.settings.value('ocr_enabled', False, type=bool)
+        self.ocr_checkbox.setChecked(ocr_enabled)
+        
+        ocr_engine = self.settings.value('ocr_engine', 'rapidocr')
+        engine_index = self.ocr_engine_combo.findData(ocr_engine)
+        if engine_index >= 0:
+            self.ocr_engine_combo.setCurrentIndex(engine_index)
+
         # 加载自动打开文件选项
         auto_open = self.settings.value('auto_open', True, type=bool)
         self.auto_open_checkbox.setChecked(auto_open)
@@ -477,6 +504,12 @@ class PDF2WordConverter(QMainWindow):
 
         # 保存DPI设置
         self.settings.setValue('dpi', self.dpi_spinbox.value())
+
+        # 保存OCR设置
+        self.settings.setValue('ocr_enabled', self.ocr_checkbox.isChecked())
+        ocr_engine = self.ocr_engine_combo.itemData(self.ocr_engine_combo.currentIndex())
+        if ocr_engine:
+            self.settings.setValue('ocr_engine', ocr_engine)
 
         # 保存自动打开文件选项
         self.settings.setValue('auto_open', self.auto_open_checkbox.isChecked())
@@ -548,13 +581,45 @@ class PDF2WordConverter(QMainWindow):
         # 获取DPI设置（仅截图模式使用）
         dpi = self.dpi_spinbox.value() if conversion_mode == 'screenshot' else 300
 
-        # 获取页边距设置（仅截图模式使用）
+        # 获取页边距设置（截图模式和OCR模式使用）
         margins = {
             'top': self.margin_top_spinbox.value(),
             'bottom': self.margin_bottom_spinbox.value(),
             'left': self.margin_left_spinbox.value(),
             'right': self.margin_right_spinbox.value()
-        } if conversion_mode == 'screenshot' else None
+        }
+
+        # 获取OCR设置（仅文本模式）
+        use_ocr = False
+        ocr_engine = 'rapidocr'
+        if conversion_mode == 'text' and self.ocr_checkbox.isChecked():
+            ocr_engine = self.ocr_engine_combo.itemData(self.ocr_engine_combo.currentIndex())
+            if ocr_engine and self.ocr_engine_info['has_engine']:
+                use_ocr = True
+            else:
+                # 引擎不可用，提示用户
+                error_detail = ''
+                if 'errors' in self.ocr_engine_info and self.ocr_engine_info['errors']:
+                    error_detail = '\n\n错误详情:\n'
+                    for engine, error in self.ocr_engine_info['errors'].items():
+                        error_detail += f'{engine}: {error[:100]}...\n'
+                
+                QMessageBox.information(
+                    self,
+                    'OCR引擎未安装或初始化失败',
+                    'OCR功能需要安装额外的库。\n\n'
+                    '推荐方案（无需VC++运行库）：\n'
+                    '1. 安装 Tesseract 软件：\n'
+                    '   https://github.com/UB-Mannheim/tesseract/wiki\n'
+                    '2. 安装 Python 依赖：\n'
+                    '   pip install pytesseract Pillow\n\n'
+                    '其他方案：\n'
+                    'pip install rapidocr-onnxruntime（需要VC++运行库）\n'
+                    'pip install paddleocr paddlepaddle\n\n'
+                    '安装完成后重新启动程序即可使用OCR功能。'
+                    + error_detail
+                )
+                use_ocr = False
 
         # 显示进度条
         self.progress_bar.setVisible(True)
@@ -572,7 +637,13 @@ class PDF2WordConverter(QMainWindow):
         total_files = len(self.pdf_files)
         
         # 显示开始批量转换的提示
-        mode_name = "文本模式" if conversion_mode == 'text' else "截图模式"
+        if conversion_mode == 'text':
+            if use_ocr:
+                mode_name = "OCR模式"
+            else:
+                mode_name = "文本模式"
+        else:
+            mode_name = "截图模式"
         self.status_label.setText(f'开始{mode_name}批量转换，共 {total_files} 个文件...')
         QApplication.processEvents()  # 保持UI响应
 
@@ -587,45 +658,84 @@ class PDF2WordConverter(QMainWindow):
             try:
                 # 根据转换模式调用不同的转换函数
                 if conversion_mode == 'text':
-                    # 文本模式（pdf2docx）- 使用后台线程避免UI卡住
-                    self.status_label.setText(f'正在转换 (文本模式) ({i+1}/{total_files}): {file_name}')
-                    self.progress_bar.setValue(0)
-                    QApplication.processEvents()  # 保持UI响应
-                    
-                    # 创建一个线程来执行转换
-                    conversion_result = [False]
-                    
-                    def convert_in_thread():
-                        nonlocal conversion_result
-                        conversion_result[0] = pdf_to_word_with_pdf2docx(
-                            pdf_path,
-                            output_path,
-                            progress_callback=lambda c, t, fn=file_name: self.update_progress(c, t, fn)
-                        )
-                    
-                    # 启动转换线程
-                    import threading
-                    convert_thread = threading.Thread(target=convert_in_thread)
-                    convert_thread.daemon = True
-                    convert_thread.start()
-                    
-                    # 等待转换完成，同时更新UI
-                    while convert_thread.is_alive():
-                        # 每100毫秒更新一次UI
+                    if use_ocr:
+                        # OCR模式
+                        self.status_label.setText(f'正在转换 (OCR模式) ({i+1}/{total_files}): {file_name}')
+                        self.progress_bar.setValue(0)
                         QApplication.processEvents()
-                        import time
-                        time.sleep(0.1)
-                        # 显示处理中的状态
+                        
+                        # 创建线程执行OCR转换
+                        conversion_result = [False]
+                        
+                        def convert_ocr_in_thread():
+                            nonlocal conversion_result
+                            conversion_result[0] = pdf_to_word_with_ocr(
+                                pdf_path,
+                                output_path,
+                                engine_name=ocr_engine,
+                                extraction_mode='mixed',
+                                margins=margins,
+                                progress_callback=lambda c, t, fn=file_name: self.update_progress(c, t, fn)
+                            )
+                        
+                        # 启动转换线程
+                        convert_thread = threading.Thread(target=convert_ocr_in_thread)
+                        convert_thread.daemon = True
+                        convert_thread.start()
+                        
+                        # 等待转换完成，同时更新UI
+                        while convert_thread.is_alive():
+                            QApplication.processEvents()
+                            import time
+                            time.sleep(0.1)
+                            self.status_label.setText(f'正在转换 (OCR模式) ({i+1}/{total_files}): {file_name}')
+                            # 模拟进度更新
+                            current_progress = self.progress_bar.value()
+                            if current_progress < 95:
+                                self.progress_bar.setValue(current_progress + 5)
+                        
+                        success = conversion_result[0]
+                        self.progress_bar.setValue(100)
+                        QApplication.processEvents()
+                    else:
+                        # 普通文本模式（pdf2docx）- 使用后台线程避免UI卡住
                         self.status_label.setText(f'正在转换 (文本模式) ({i+1}/{total_files}): {file_name}')
-                        # 模拟进度更新
-                        current_progress = self.progress_bar.value()
-                        if current_progress < 95:
-                            self.progress_bar.setValue(current_progress + 5)
-                    
-                    success = conversion_result[0]
-                    # 转换完成，设置进度为100%
-                    self.progress_bar.setValue(100)
-                    QApplication.processEvents()
+                        self.progress_bar.setValue(0)
+                        QApplication.processEvents()  # 保持UI响应
+                        
+                        # 创建一个线程来执行转换
+                        conversion_result = [False]
+                        
+                        def convert_in_thread():
+                            nonlocal conversion_result
+                            conversion_result[0] = pdf_to_word_with_pdf2docx(
+                                pdf_path,
+                                output_path,
+                                progress_callback=lambda c, t, fn=file_name: self.update_progress(c, t, fn)
+                            )
+                        
+                        # 启动转换线程
+                        convert_thread = threading.Thread(target=convert_in_thread)
+                        convert_thread.daemon = True
+                        convert_thread.start()
+                        
+                        # 等待转换完成，同时更新UI
+                        while convert_thread.is_alive():
+                            # 每100毫秒更新一次UI
+                            QApplication.processEvents()
+                            import time
+                            time.sleep(0.1)
+                            # 显示处理中的状态
+                            self.status_label.setText(f'正在转换 (文本模式) ({i+1}/{total_files}): {file_name}')
+                            # 模拟进度更新
+                            current_progress = self.progress_bar.value()
+                            if current_progress < 95:
+                                self.progress_bar.setValue(current_progress + 5)
+                        
+                        success = conversion_result[0]
+                        # 转换完成，设置进度为100%
+                        self.progress_bar.setValue(100)
+                        QApplication.processEvents()
                 else:
                     # 截图模式
                     success = pdf_to_word_with_screenshots(
@@ -658,7 +768,13 @@ class PDF2WordConverter(QMainWindow):
             self.progress_bar.setValue(total_progress)
 
         # 显示结果
-        mode_name = "文本模式" if conversion_mode == 'text' else "截图模式"
+        if conversion_mode == 'text':
+            if use_ocr:
+                mode_name = "OCR模式"
+            else:
+                mode_name = "文本模式"
+        else:
+            mode_name = "截图模式"
         result_msg = f"{mode_name}批量转换完成！\n\n成功: {success_count} 个\n失败: {failed_count} 个"
         if failed_files:
             result_msg += f"\n\n失败的文件:\n" + "\n".join(failed_files)
@@ -722,6 +838,37 @@ class PDF2WordConverter(QMainWindow):
             self.version_label.setStyleSheet('font-size: 12px; color: gray; margin: 5px;')
             self.version_label.setCursor(QCursor(Qt.ArrowCursor))
 
+    def _init_ocr_engine_combo(self):
+        """
+        初始化OCR引擎下拉框
+        """
+        self.ocr_engine_combo.clear()
+        
+        if self.ocr_engine_info['has_engine']:
+            for engine_name in self.ocr_engine_info['available']:
+                self.ocr_engine_combo.addItem(engine_name, engine_name.lower())
+        else:
+            self.ocr_engine_combo.addItem('无可用引擎（请安装OCR库）', '')
+            # 显示安装提示
+            tooltip_text = 'OCR功能需要安装额外的库。\n\n'
+            
+            # 显示具体的错误信息
+            if hasattr(self, 'ocr_engine_info') and 'errors' in self.ocr_engine_info:
+                tooltip_text += '错误信息:\n'
+                for engine, error in self.ocr_engine_info['errors'].items():
+                    tooltip_text += f'{engine}: {error}\n'
+                tooltip_text += '\n'
+            
+            tooltip_text += '推荐方案（无需VC++运行库）：\n'
+            tooltip_text += '1. 安装 Tesseract 软件：\n'
+            tooltip_text += '   https://github.com/UB-Mannheim/tesseract/wiki\n'
+            tooltip_text += '2. pip install pytesseract Pillow\n\n'
+            tooltip_text += '其他方案：\n'
+            tooltip_text += 'pip install rapidocr-onnxruntime（需要VC++运行库）\n'
+            tooltip_text += 'pip install paddleocr paddlepaddle'
+            
+            self.ocr_checkbox.setToolTip(tooltip_text)
+    
     def on_conversion_mode_changed(self, index):
         """
         转换模式切换事件
@@ -729,19 +876,36 @@ class PDF2WordConverter(QMainWindow):
         """
         mode = self.mode_combo.itemData(index)
         if mode == 'text':
-            # 文本模式：禁用DPI和页边距设置
+            # 文本模式：禁用DPI和页边距设置，启用OCR选项
             self.dpi_spinbox.setEnabled(False)
             self.margin_top_spinbox.setEnabled(False)
             self.margin_bottom_spinbox.setEnabled(False)
             self.margin_left_spinbox.setEnabled(False)
             self.margin_right_spinbox.setEnabled(False)
+            
+            # 启用OCR选项（如果有可用引擎）
+            if self.ocr_engine_info['has_engine']:
+                self.ocr_checkbox.setEnabled(True)
         else:
-            # 截图模式：启用DPI和页边距设置
+            # 截图模式：启用DPI和页边距设置，禁用OCR选项
             self.dpi_spinbox.setEnabled(True)
             self.margin_top_spinbox.setEnabled(True)
             self.margin_bottom_spinbox.setEnabled(True)
             self.margin_left_spinbox.setEnabled(True)
             self.margin_right_spinbox.setEnabled(True)
+            
+            # 禁用OCR选项
+            self.ocr_checkbox.setEnabled(False)
+            self.ocr_checkbox.setChecked(False)
+            self.ocr_engine_combo.setEnabled(False)
+    
+    def on_ocr_state_changed(self, state):
+        """
+        OCR复选框状态改变事件
+        :param state: 复选框状态
+        """
+        is_checked = state == Qt.Checked
+        self.ocr_engine_combo.setEnabled(is_checked)
 
     def on_version_label_clicked(self, event):
         """
