@@ -22,46 +22,17 @@ class OCREngine:
 
     def __init__(self,
                  lang: str = 'ch',
-                 use_angle_cls: bool = True,
-                 det_db_thresh: float = 0.3,
-                 det_db_box_thresh: float = 0.5,
-                 rec_batch_num: int = 6,
-                 max_text_length: int = 25,
-                 use_gpu: bool = False,
                  precision: str = 'standard'):
         """
         初始化OCR引擎
 
         :param lang: 识别语言，'ch'为中文，'en'为英文
-        :param use_angle_cls: 是否启用方向分类器
-        :param det_db_thresh: 检测阈值
-        :param det_db_box_thresh: 检测框阈值
-        :param rec_batch_num: 识别batch大小
-        :param max_text_length: 最大文本长度
-        :param use_gpu: 是否使用GPU
         :param precision: 识别精度，'fast'快速，'standard'标准，'precise'精确
         """
         self.lang = lang
-        self.use_angle_cls = use_angle_cls
-        self.use_gpu = use_gpu
         self.precision = precision
         self.ocr = None
-
-        # 根据精度调整参数
-        if precision == 'fast':
-            self.det_db_thresh = 0.4
-            self.det_db_box_thresh = 0.6
-            self.rec_batch_num = 10
-        elif precision == 'precise':
-            self.det_db_thresh = 0.2
-            self.det_db_box_thresh = 0.4
-            self.rec_batch_num = 4
-        else:  # standard
-            self.det_db_thresh = det_db_thresh
-            self.det_db_box_thresh = det_db_box_thresh
-            self.rec_batch_num = rec_batch_num
-
-        self.max_text_length = max_text_length
+        self.use_angle_cls = True  # 新版本默认启用方向分类
 
         # 初始化OCR引擎
         self._init_ocr()
@@ -74,14 +45,7 @@ class OCREngine:
             logger.info(f"正在初始化OCR引擎，语言: {self.lang}, 精度: {self.precision}")
 
             self.ocr = PaddleOCR(
-                use_angle_cls=self.use_angle_cls,
-                lang=self.lang,
-                det_db_thresh=self.det_db_thresh,
-                det_db_box_thresh=self.det_db_box_thresh,
-                rec_batch_num=self.rec_batch_num,
-                max_text_length=self.max_text_length,
-                use_gpu=self.use_gpu,
-                show_log=False  # 关闭冗余日志
+                lang=self.lang
             )
 
             logger.info("OCR引擎初始化成功")
@@ -103,7 +67,7 @@ class OCREngine:
             raise FileNotFoundError(f"图片文件不存在: {image_path}")
 
         try:
-            result = self.ocr.ocr(image_path, cls=self.use_angle_cls)
+            result = self.ocr.ocr(image_path)
 
             if result is None or len(result) == 0:
                 return []
@@ -153,7 +117,7 @@ class OCREngine:
         :return: 识别结果列表
         """
         try:
-            result = self.ocr.ocr(image_array, cls=self.use_angle_cls)
+            result = self.ocr.ocr(image_array)
 
             if result is None or len(result) == 0:
                 return []
@@ -313,12 +277,7 @@ class OCREngine:
         return {
             'lang': self.lang,
             'use_angle_cls': self.use_angle_cls,
-            'use_gpu': self.use_gpu,
-            'precision': self.precision,
-            'det_db_thresh': self.det_db_thresh,
-            'det_db_box_thresh': self.det_db_box_thresh,
-            'rec_batch_num': self.rec_batch_num,
-            'max_text_length': self.max_text_length
+            'precision': self.precision
         }
 
 
