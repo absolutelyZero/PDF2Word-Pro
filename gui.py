@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QMimeData, QUrl, QSettings, pyqtSignal, QObject
 from PyQt5.QtGui import QDragEnterEvent, QDropEvent, QCursor
-from main import pdf_to_word_with_screenshots, pdf_to_word_with_pdf2docx
+from main import pdf_to_word_with_screenshots, pdf_to_word_with_pdf2docx, pdf_to_word_with_ocr
 from core.update_checker import UpdateChecker, UpdateDialog, check_updates_in_background
 
 
@@ -231,12 +231,13 @@ class PDF2WordConverter(QMainWindow):
         self.mode_combo = QComboBox()
         self.mode_combo.addItem('截图模式（保留原版式）', 'screenshot')
         self.mode_combo.addItem('文本模式（可编辑文字）', 'text')
+        self.mode_combo.addItem('OCR模式（图像文字识别）', 'ocr')
         self.mode_combo.setCurrentIndex(0)
         self.mode_combo.currentIndexChanged.connect(self.on_conversion_mode_changed)
         options_layout.addWidget(mode_label)
         options_layout.addWidget(self.mode_combo)
 
-        # DPI设置（仅截图模式有效）
+        # DPI设置（截图模式和OCR模式使用）
         dpi_label = QLabel('图片分辨率 (DPI):')
         self.dpi_spinbox = QSpinBox()
         self.dpi_spinbox.setMinimum(100)
@@ -252,12 +253,12 @@ class PDF2WordConverter(QMainWindow):
 
         options_layout.addStretch()
         output_layout.addLayout(options_layout)
-        
-        # 页边距设置
-        margin_group = QGroupBox('页边距设置 (厘米)')
+
+        # 页边距设置（仅截图模式有效）
+        self.margin_group = QGroupBox('页边距设置 (厘米)')
         margin_layout = QHBoxLayout()
-        margin_group.setLayout(margin_layout)
-        
+        self.margin_group.setLayout(margin_layout)
+
         # 上边距
         margin_top_label = QLabel('上:')
         self.margin_top_spinbox = QSpinBox()
@@ -267,7 +268,7 @@ class PDF2WordConverter(QMainWindow):
         self.margin_top_spinbox.setSuffix(' cm')
         margin_layout.addWidget(margin_top_label)
         margin_layout.addWidget(self.margin_top_spinbox)
-        
+
         # 下边距
         margin_bottom_label = QLabel('下:')
         self.margin_bottom_spinbox = QSpinBox()
@@ -277,7 +278,7 @@ class PDF2WordConverter(QMainWindow):
         self.margin_bottom_spinbox.setSuffix(' cm')
         margin_layout.addWidget(margin_bottom_label)
         margin_layout.addWidget(self.margin_bottom_spinbox)
-        
+
         # 左边距
         margin_left_label = QLabel('左:')
         self.margin_left_spinbox = QSpinBox()
@@ -287,7 +288,7 @@ class PDF2WordConverter(QMainWindow):
         self.margin_left_spinbox.setSuffix(' cm')
         margin_layout.addWidget(margin_left_label)
         margin_layout.addWidget(self.margin_left_spinbox)
-        
+
         # 右边距
         margin_right_label = QLabel('右:')
         self.margin_right_spinbox = QSpinBox()
@@ -297,9 +298,75 @@ class PDF2WordConverter(QMainWindow):
         self.margin_right_spinbox.setSuffix(' cm')
         margin_layout.addWidget(margin_right_label)
         margin_layout.addWidget(self.margin_right_spinbox)
-        
+
         margin_layout.addStretch()
-        output_layout.addWidget(margin_group)
+        output_layout.addWidget(self.margin_group)
+
+        # OCR设置面板（仅OCR模式显示）
+        self.ocr_group = QGroupBox('OCR设置')
+        ocr_layout = QVBoxLayout()
+        self.ocr_group.setLayout(ocr_layout)
+        self.ocr_group.setVisible(False)  # 默认隐藏
+
+        # OCR识别选项
+        ocr_options_layout = QHBoxLayout()
+
+        # 识别语言
+        ocr_lang_label = QLabel('识别语言:')
+        self.ocr_lang_combo = QComboBox()
+        self.ocr_lang_combo.addItem('中文', 'ch')
+        self.ocr_lang_combo.addItem('英文', 'en')
+        self.ocr_lang_combo.addItem('中英混合', 'ch')
+        self.ocr_lang_combo.setCurrentIndex(0)
+        ocr_options_layout.addWidget(ocr_lang_label)
+        ocr_options_layout.addWidget(self.ocr_lang_combo)
+
+        # 识别精度
+        ocr_precision_label = QLabel('识别精度:')
+        self.ocr_precision_combo = QComboBox()
+        self.ocr_precision_combo.addItem('快速', 'fast')
+        self.ocr_precision_combo.addItem('标准', 'standard')
+        self.ocr_precision_combo.addItem('精确', 'precise')
+        self.ocr_precision_combo.setCurrentIndex(1)
+        ocr_options_layout.addWidget(ocr_precision_label)
+        ocr_options_layout.addWidget(self.ocr_precision_combo)
+
+        # 置信度阈值
+        confidence_label = QLabel('置信度阈值:')
+        self.confidence_spinbox = QSpinBox()
+        self.confidence_spinbox.setMinimum(30)
+        self.confidence_spinbox.setMaximum(90)
+        self.confidence_spinbox.setValue(60)
+        self.confidence_spinbox.setSuffix('%')
+        ocr_options_layout.addWidget(confidence_label)
+        ocr_options_layout.addWidget(self.confidence_spinbox)
+
+        ocr_options_layout.addStretch()
+        ocr_layout.addLayout(ocr_options_layout)
+
+        # OCR图像预处理选项
+        ocr_preprocess_layout = QHBoxLayout()
+
+        self.ocr_deskew_checkbox = QCheckBox('启用倾斜校正')
+        self.ocr_deskew_checkbox.setChecked(True)
+        ocr_preprocess_layout.addWidget(self.ocr_deskew_checkbox)
+
+        self.ocr_denoise_checkbox = QCheckBox('启用降噪处理')
+        self.ocr_denoise_checkbox.setChecked(True)
+        ocr_preprocess_layout.addWidget(self.ocr_denoise_checkbox)
+
+        self.ocr_enhance_checkbox = QCheckBox('启用图像增强')
+        self.ocr_enhance_checkbox.setChecked(True)
+        ocr_preprocess_layout.addWidget(self.ocr_enhance_checkbox)
+
+        self.ocr_layout_checkbox = QCheckBox('保留原文档布局')
+        self.ocr_layout_checkbox.setChecked(True)
+        ocr_preprocess_layout.addWidget(self.ocr_layout_checkbox)
+
+        ocr_preprocess_layout.addStretch()
+        ocr_layout.addLayout(ocr_preprocess_layout)
+
+        output_layout.addWidget(self.ocr_group)
         
         main_layout.addWidget(output_group)
         
@@ -545,8 +612,8 @@ class PDF2WordConverter(QMainWindow):
         # 获取转换模式
         conversion_mode = self.mode_combo.itemData(self.mode_combo.currentIndex())
 
-        # 获取DPI设置（仅截图模式使用）
-        dpi = self.dpi_spinbox.value() if conversion_mode == 'screenshot' else 300
+        # 获取DPI设置（截图模式和OCR模式使用）
+        dpi = self.dpi_spinbox.value() if conversion_mode in ['screenshot', 'ocr'] else 300
 
         # 获取页边距设置（仅截图模式使用）
         margins = {
@@ -555,6 +622,20 @@ class PDF2WordConverter(QMainWindow):
             'left': self.margin_left_spinbox.value(),
             'right': self.margin_right_spinbox.value()
         } if conversion_mode == 'screenshot' else None
+
+        # 获取OCR配置（仅OCR模式使用）
+        ocr_config = None
+        if conversion_mode == 'ocr':
+            ocr_config = {
+                'lang': self.ocr_lang_combo.currentData(),
+                'precision': self.ocr_precision_combo.currentData(),
+                'enable_deskew': self.ocr_deskew_checkbox.isChecked(),
+                'enable_denoise': self.ocr_denoise_checkbox.isChecked(),
+                'enable_enhance': self.ocr_enhance_checkbox.isChecked(),
+                'confidence_threshold': self.confidence_spinbox.value() / 100.0,
+                'preserve_layout': self.ocr_layout_checkbox.isChecked(),
+                'dpi': dpi
+            }
 
         # 显示进度条
         self.progress_bar.setVisible(True)
@@ -570,9 +651,14 @@ class PDF2WordConverter(QMainWindow):
         used_output_paths = set()
 
         total_files = len(self.pdf_files)
-        
+
         # 显示开始批量转换的提示
-        mode_name = "文本模式" if conversion_mode == 'text' else "截图模式"
+        mode_name_map = {
+            'text': '文本模式',
+            'screenshot': '截图模式',
+            'ocr': 'OCR模式'
+        }
+        mode_name = mode_name_map.get(conversion_mode, '未知模式')
         self.status_label.setText(f'开始{mode_name}批量转换，共 {total_files} 个文件...')
         QApplication.processEvents()  # 保持UI响应
 
@@ -591,10 +677,10 @@ class PDF2WordConverter(QMainWindow):
                     self.status_label.setText(f'正在转换 (文本模式) ({i+1}/{total_files}): {file_name}')
                     self.progress_bar.setValue(0)
                     QApplication.processEvents()  # 保持UI响应
-                    
+
                     # 创建一个线程来执行转换
                     conversion_result = [False]
-                    
+
                     def convert_in_thread():
                         nonlocal conversion_result
                         conversion_result[0] = pdf_to_word_with_pdf2docx(
@@ -602,13 +688,13 @@ class PDF2WordConverter(QMainWindow):
                             output_path,
                             progress_callback=lambda c, t, fn=file_name: self.update_progress(c, t, fn)
                         )
-                    
+
                     # 启动转换线程
                     import threading
                     convert_thread = threading.Thread(target=convert_in_thread)
                     convert_thread.daemon = True
                     convert_thread.start()
-                    
+
                     # 等待转换完成，同时更新UI
                     while convert_thread.is_alive():
                         # 每100毫秒更新一次UI
@@ -621,9 +707,53 @@ class PDF2WordConverter(QMainWindow):
                         current_progress = self.progress_bar.value()
                         if current_progress < 95:
                             self.progress_bar.setValue(current_progress + 5)
-                    
+
                     success = conversion_result[0]
                     # 转换完成，设置进度为100%
+                    self.progress_bar.setValue(100)
+                    QApplication.processEvents()
+                elif conversion_mode == 'ocr':
+                    # OCR模式
+                    self.status_label.setText(f'正在转换 (OCR模式) ({i+1}/{total_files}): {file_name}')
+                    self.progress_bar.setValue(0)
+                    QApplication.processEvents()  # 保持UI响应
+
+                    # 创建一个线程来执行OCR转换
+                    conversion_result = [False]
+                    current_stage = ['准备中...']
+
+                    def ocr_progress_callback(current, total, stage=''):
+                        """OCR进度回调"""
+                        if stage:
+                            current_stage[0] = stage
+                        progress = int((current / total) * 100) if total > 0 else 0
+                        self.progress_bar.setValue(progress)
+                        self.status_label.setText(f'OCR识别 ({i+1}/{total_files}): {file_name} - {current_stage[0]}')
+                        QApplication.processEvents()
+
+                    def convert_in_thread():
+                        nonlocal conversion_result
+                        conversion_result[0] = pdf_to_word_with_ocr(
+                            pdf_path,
+                            output_path,
+                            ocr_config=ocr_config,
+                            progress_callback=ocr_progress_callback
+                        )
+
+                    # 启动转换线程
+                    import threading
+                    convert_thread = threading.Thread(target=convert_in_thread)
+                    convert_thread.daemon = True
+                    convert_thread.start()
+
+                    # 等待转换完成，同时更新UI
+                    while convert_thread.is_alive():
+                        QApplication.processEvents()
+                        import time
+                        time.sleep(0.1)
+                        self.status_label.setText(f'OCR识别 ({i+1}/{total_files}): {file_name} - {current_stage[0]}')
+
+                    success = conversion_result[0]
                     self.progress_bar.setValue(100)
                     QApplication.processEvents()
                 else:
@@ -658,7 +788,6 @@ class PDF2WordConverter(QMainWindow):
             self.progress_bar.setValue(total_progress)
 
         # 显示结果
-        mode_name = "文本模式" if conversion_mode == 'text' else "截图模式"
         result_msg = f"{mode_name}批量转换完成！\n\n成功: {success_count} 个\n失败: {failed_count} 个"
         if failed_files:
             result_msg += f"\n\n失败的文件:\n" + "\n".join(failed_files)
@@ -729,19 +858,28 @@ class PDF2WordConverter(QMainWindow):
         """
         mode = self.mode_combo.itemData(index)
         if mode == 'text':
-            # 文本模式：禁用DPI和页边距设置
+            # 文本模式：禁用DPI和页边距设置，隐藏OCR设置
             self.dpi_spinbox.setEnabled(False)
+            self.margin_group.setVisible(True)
             self.margin_top_spinbox.setEnabled(False)
             self.margin_bottom_spinbox.setEnabled(False)
             self.margin_left_spinbox.setEnabled(False)
             self.margin_right_spinbox.setEnabled(False)
-        else:
-            # 截图模式：启用DPI和页边距设置
+            self.ocr_group.setVisible(False)
+        elif mode == 'ocr':
+            # OCR模式：启用DPI，隐藏页边距设置，显示OCR设置
             self.dpi_spinbox.setEnabled(True)
+            self.margin_group.setVisible(False)
+            self.ocr_group.setVisible(True)
+        else:
+            # 截图模式：启用DPI和页边距设置，隐藏OCR设置
+            self.dpi_spinbox.setEnabled(True)
+            self.margin_group.setVisible(True)
             self.margin_top_spinbox.setEnabled(True)
             self.margin_bottom_spinbox.setEnabled(True)
             self.margin_left_spinbox.setEnabled(True)
             self.margin_right_spinbox.setEnabled(True)
+            self.ocr_group.setVisible(False)
 
     def on_version_label_clicked(self, event):
         """
